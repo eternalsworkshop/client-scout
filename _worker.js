@@ -163,7 +163,7 @@ async function apiSlackScout(req,env){const{query="shopify store",service="",lim
  if(!texts.length){
   const cr=await fetch("https://slack.com/api/conversations.list?types=public_channel&limit=50",{headers:H});
   const cd=await cr.json().catch(()=>({}));
-  if(!cd.ok)return json({error:"Slack: "+(cd.error||"cannot list channels")+" — invite the bot to channels and check scopes."},502);
+  if(!cd.ok)return json({error:"Slack: "+(cd.error||"cannot list channels")+" needed="+(cd.needed||"?")+" provided="+(cd.provided||"?")+" — token in Cloudflare must be the Bot User OAuth Token (xoxb-)."},502);
   const words=query.toLowerCase().split(/\s+/).filter(Boolean);
   for(const ch of (cd.channels||[]).slice(0,20)){
    const hr=await fetch(`https://slack.com/api/conversations.history?channel=${ch.id}&limit=50`,{headers:H});
