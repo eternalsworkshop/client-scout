@@ -1,0 +1,2 @@
+# client-scout
+Scouting app
