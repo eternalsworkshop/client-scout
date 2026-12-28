@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Client Scout — Find Opportunities. Connect. Grow.</title>
+<style>
+:root{--bg:#14110d;--card:#211c15;--ink:#f5efe4;--mut:#c9bda6;--acc:#f59e0b;--acc2:#ffb020;--line:#3a3226;--ok:#4ade80;--bad:#f87171}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:22px 18px 8px;max-width:1080px;margin:auto}h1{margin:0;font-size:30px}h1 span{color:var(--acc)}
+.tag{color:var(--mut);margin:4px 0 0}.wrap{max-width:1080px;margin:auto;padding:14px 18px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+label{font-size:13px;color:var(--mut);display:block;margin-bottom:5px}
+input,select,textarea{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:#171310;color:var(--ink);font-size:15px}
+button{background:var(--acc);color:#1a1408;border:0;padding:12px 20px;border-radius:11px;font-weight:700;cursor:pointer;font-size:15px}
+button.ghost{background:transparent;color:var(--acc2);border:1px solid var(--acc)}
+button:disabled{opacity:.5}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.lead{border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0;background:#1b1712}
+.score{float:right;background:var(--acc);color:#1a1408;font-weight:800;border-radius:999px;padding:4px 12px}
+.small{color:var(--mut);font-size:13px}.sev-high{color:var(--bad)}.sev-medium{color:var(--acc2)}.sev-low{color:var(--mut)}
+a{color:var(--acc2)}#status{margin-top:10px;color:var(--mut)}textarea{min-height:130px}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--mut);margin-right:6px}
+</style></head><body>
+<header><h1>Client <span>Scout</span></h1><p class="tag">Find Opportunities. Connect. Grow. — problem-first scouting with proof.</p>
+<p class="small" id="health">Checking free integrations…</p></header>
+<div class="wrap">
+<section class="card"><h2>1. Create a scouting campaign</h2>
+<div class="grid">
+<div><label>Service / offer you sell</label><input id="service" value="Shopify SEO / GEO / AEO + store boosting"></div>
+<div><label>Buyer type</label><select id="buyer"><option>Shopify store owners</option><option>Local businesses</option><option>Restaurants</option><option>Authors</option><option>Creators</option><option>Small businesses</option></select></div>
+<div><label>Platform to scout</label><select id="platform"><option value="maps">Google Maps / local listings (via Geoapify free)</option><option value="manual">Websites / stores (paste URLs)</option><option disabled>Instagram / Facebook / TikTok / LinkedIn — later (official access needed)</option><option disabled>Amazon/KDP authors — later</option></select></div>
+<div><label>Country</label><input id="country" placeholder="e.g. Nigeria, France, Australia"></div>
+<div><label>Location (city / area)</label><input id="location" placeholder="e.g. Akure, Lagos, Lyon"></div>
+<div><label>Radius (km)</label><input id="radius" type="number" value="10" min="1" max="50"></div>
+</div>
+<div id="manualBox" style="display:none;margin-top:12px"><label>Website / store URLs (one per line)</label>
+<textarea id="urls" placeholder="https://example-store.com"></textarea></div>
+<div class="row"><button id="scoutBtn">Scout for buyers</button><span id="status"></span></div>
+<p class="small">Only real, observed problems are reported. If no problem is found, the lead scores low — nothing is invented. Sending stays manual after your approval.</p>
+</section>
+
+<section class="card"><h2>2. Leads with proof</h2><div id="leads"><p class="small">No leads yet. Run a scout above.</p></div></section>
+
+<section class="card"><h2>3. Outreach message</h2>
+<textarea id="message" placeholder="Pick “Generate message” on a lead…"></textarea>
+<div class="row"><button class="ghost" id="copyBtn">Copy message</button>
+<span class="small">Attach the proof image, review, then send it yourself through your own email/WhatsApp/DM.</span></div></section>
+</div>
+<script>
+const $=id=>document.getElementById(id); let leads=JSON.parse(localStorage.getItem("cs_leads")||"[]");
+fetch("/api/health").then(r=>r.json()).then(h=>{$("health").textContent=
+ "Free stack: Geoapify "+(h.geoapify?"✅":"⏳ add key")+" · Gemini "+(h.gemini?"✅":"⏳ template mode")+
+ " · Google APIs "+(h.google?"✅":"⏳")+" · Supabase "+(h.supabase?"✅":"⏳ local mode")+" · Sending: manual";})
+ .catch(()=>$("health").textContent="Local preview mode — deploy to Cloudflare Pages for live scouting.");
+$("platform").onchange=e=>$("manualBox").style.display=e.target.value==="manual"?"block":"none";
+
+function save(){localStorage.setItem("cs_leads",JSON.stringify(leads));}
+function render(){
+ $("leads").innerHTML=leads.length?leads.map((l,i)=>`<div class="lead">
+  <span class="score">${l.score}/100 fit</span><strong>${l.business||"Business"}</strong>
+  <div class="small"><span class="pill">${l.platform||"Website"}</span><span class="pill">${l.status||"New"}</span>
+  <a href="${l.url}" target="_blank" rel="noopener">${l.url}</a> · checked ${new Date(l.checkedAt).toLocaleString()}</div>
+  ${l.address?`<div class="small">${l.address}</div>`:""}
+  <ul>${(l.findings||[]).slice(0,5).map(f=>`<li><b class="sev-${f.severity}">${f.severity}</b> — ${f.problem}<br><span class="small">${f.impact} Fix: ${f.fix}</span></li>`).join("")||"<li>No clear problem detected — low priority.</li>"}</ul>
+  <div class="row"><button onclick="genMsg(${i})">Generate message</button>
+  <button class="ghost" onclick="proof(${i})">Download proof image</button>
+  <select onchange="setStatus(${i},this.value)" style="width:auto">${["New","Saved","Contacted","Replied","Interested","Converted","Not interested","Dismissed"].map(s=>`<option ${s===(l.status||"New")?"selected":""}>${s}</option>`).join("")}</select>
+  </div></div>`).join(""):'<p class="small">No leads yet. Run a scout above.</p>';
+}
+window.setStatus=(i,v)=>{leads[i].status=v;save();render();};
+window.genMsg=async i=>{const l=leads[i];if(!l.findings?.length)return alert("No finding to write about.");
+ $("message").value="Generating…";
+ const r=await fetch("/api/message",{method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({business:l.business,service:$("service").value,finding:l.findings[0]})});
+ const d=await r.json();$("message").value=d.message||d.error||"";};
+window.proof=i=>{const l=leads[i],f=(l.findings||[])[0]||{problem:"No clear problem detected",impact:"",fix:""};
+ const c=document.createElement("canvas");c.width=1200;c.height=750;const x=c.getContext("2d");
+ x.fillStyle="#171310";x.fillRect(0,0,1200,750);x.fillStyle="#f59e0b";x.fillRect(0,0,1200,14);
+ x.fillStyle="#f5efe4";x.font="bold 44px system-ui";x.fillText("Client Scout — Proof Pack",60,90);
+ x.font="30px system-ui";wrap(x,l.business||"",60,150,1080,38);
+ x.fillStyle="#ffb020";x.font="bold 32px system-ui";wrap(x,"Issue found: "+f.problem,60,250,1080,40);
+ x.fillStyle="#f5efe4";x.font="28px system-ui";wrap(x,"Why it matters: "+f.impact,60,400,1080,36);
+ wrap(x,"How I can help: "+f.fix,60,540,1080,36);
+ x.fillStyle="#c9bda6";x.font="22px system-ui";
+ x.fillText("Source: "+l.url,60,690);x.fillText("Checked: "+new Date(l.checkedAt).toLocaleString(),60,722);
+ const a=document.createElement("a");a.download="client-scout-proof.png";a.href=c.toDataURL("image/png");a.click();};
+function wrap(x,text,px,py,max,lh){const words=String(text).split(" ");let line="",y=py;
+ for(const w of words){if(x.measureText(line+w).width>max){x.fillText(line,px,y);line="";y+=lh;}line+=w+" ";}x.fillText(line,px,y);}
+
+$("scoutBtn").onclick=async()=>{
+ const btn=$("scoutBtn");btn.disabled=true;$("status").textContent="Scouting… auditing real websites, this can take a minute.";
+ try{
+  if($("platform").value==="manual"){
+   const urls=$("urls").value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+   if(!urls.length)throw new Error("Paste at least one website URL.");
+   for(const url of urls){
+     const r=await fetch("/api/audit",{method:"POST",headers:{"content-type":"application/json"},
+       body:JSON.stringify({url,service:$("service").value})});
+     const d=await r.json();if(d.error)throw new Error(url+": "+d.error);
+     leads.unshift({business:d.business,url:d.url,platform:d.audit.platform,score:d.audit.score,
+       findings:d.audit.findings,checkedAt:d.checkedAt,status:"New"});
+   }
+  }else{
+   const r=await fetch("/api/scout",{method:"POST",headers:{"content-type":"application/json"},
+     body:JSON.stringify({location:$("location").value,country:$("country").value,
+       radiusKm:+$("radius").value,service:$("service").value,buyerType:$("buyer").value})});
+   const d=await r.json();if(d.error)throw new Error(d.error);
+   leads=[...d.leads.map(l=>({...l,status:"New"})),...leads];
+   $("status").textContent=`Checked ${d.candidatesChecked} businesses around ${d.location}. ${d.note}`;
+  }
+  save();render();if($("platform").value==="manual")$("status").textContent="Audit complete.";
+ }catch(e){$("status").textContent="⚠ "+e.message;}
+ btn.disabled=false;};
+$("copyBtn").onclick=()=>{navigator.clipboard.writeText($("message").value);$("copyBtn").textContent="Copied ✓";};
+render();
+</script></body></html>
