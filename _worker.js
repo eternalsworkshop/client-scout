@@ -111,16 +111,81 @@ async function apiMessage(req,env){const{business,service,finding,tone="friendly
  if(!finding?.problem)return json({error:"Pick a lead finding first."},400);
  if(!env.GEMINI_API_KEY)return json({message:templateMessage({business,service,finding,sender}),engine:"template (add GEMINI_API_KEY for AI messages)"});
  const prompt=`Write a short ${tone} outreach message in ${language} from a freelancer offering "${service}" to "${business}". Use ONLY this observed problem: ${finding.problem}. Impact: ${finding.impact}. Fix: ${finding.fix}. Mention a proof image of their own page is attached. No invented stats, no pressure, under 120 words, end with one easy question.`;
- const model=env.GEMINI_MODEL||"gemini-2.0-flash";
- const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});
+ const models=[env.GEMINI_MODEL,"gemini-2.5-flash","gemini-2.0-flash","gemini-1.5-flash"].filter(Boolean);let r;for(const model of models){r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});if(r.ok)break;}
  if(!r.ok)return json({message:templateMessage({business,service,finding,sender}),engine:"template (Gemini unavailable)"});
  const d=await r.json();const text=d.candidates?.[0]?.content?.parts?.map(p=>p.text).join("")||"";
  return json({message:text||templateMessage({business,service,finding,sender}),engine:"Gemini"});}
+
+async function apiSend(req,env){const{channel,to,subject,message,approved}=await req.json();
+ if(!approved)return json({error:"Approval required: review the exact message and confirm before sending."},400);
+ if(!message)return json({error:"Generate a message first."},400);
+ if(channel==="email"){
+  if(!env.RESEND_API_KEY||!env.RESEND_FROM)return json({error:"Email not connected. Add RESEND_API_KEY and RESEND_FROM in Cloudflare variables.",needs:["RESEND_API_KEY","RESEND_FROM"]},400);
+  if(!to||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to))return json({error:"Enter the buyer's email address."},400);
+  const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:`Bearer ${env.RESEND_API_KEY}`,"content-type":"application/json"},
+   body:JSON.stringify({from:env.RESEND_FROM,to:[to],subject:subject||"Quick idea for your business",text:message})});
+  const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"Resend: "+(d.message||r.status)},502);
+  return json({sent:true,channel,id:d.id});}
+ if(channel==="whatsapp"){
+  if(!env.WHATSAPP_TOKEN||!env.WHATSAPP_PHONE_ID)return json({error:"WhatsApp not connected. Add WHATSAPP_TOKEN and WHATSAPP_PHONE_ID (WhatsApp Business Platform) in Cloudflare variables.",needs:["WHATSAPP_TOKEN","WHATSAPP_PHONE_ID"]},400);
+  const num=String(to||"").replace(/\D/g,"");if(num.length<8)return json({error:"Enter the buyer's WhatsApp number with country code."},400);
+  const body=env.WHATSAPP_TEMPLATE?{messaging_product:"whatsapp",to:num,type:"template",template:{name:env.WHATSAPP_TEMPLATE,language:{code:env.WHATSAPP_TEMPLATE_LANG||"en"},components:[{type:"body",parameters:[{type:"text",text:message.slice(0,900)}]}]}}
+   :{messaging_product:"whatsapp",to:num,type:"text",text:{body:message}};
+  const r=await fetch(`https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_ID}/messages`,{method:"POST",headers:{authorization:`Bearer ${env.WHATSAPP_TOKEN}`,"content-type":"application/json"},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"WhatsApp: "+(d.error?.message||r.status)+" (cold outreach needs an approved template + opt-in; free text only works inside the 24h window after they message you.)"},502);
+  return json({sent:true,channel,id:d.messages?.[0]?.id});}
+ if(channel==="slack"){
+  if(env.SLACK_WEBHOOK_URL&&!to){const r=await fetch(env.SLACK_WEBHOOK_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text:message})});
+   if(!r.ok)return json({error:"Slack webhook failed: "+r.status},502);return json({sent:true,channel,via:"webhook"});}
+  if(!env.SLACK_BOT_TOKEN)return json({error:"Slack not connected. Add SLACK_WEBHOOK_URL (one channel) or SLACK_BOT_TOKEN (any channel/user) in Cloudflare variables.",needs:["SLACK_WEBHOOK_URL","SLACK_BOT_TOKEN"]},400);
+  if(!to)return json({error:"Enter a Slack channel ID (C...) or user ID (U...)."},400);
+  const r=await fetch("https://slack.com/api/chat.postMessage",{method:"POST",headers:{authorization:`Bearer ${env.SLACK_BOT_TOKEN}`,"content-type":"application/json"},body:JSON.stringify({channel:to,text:message})});
+  const d=await r.json();if(!d.ok)return json({error:"Slack: "+d.error},502);
+  return json({sent:true,channel,ts:d.ts});}
+ if(channel==="telegram"){
+  if(!env.TELEGRAM_BOT_TOKEN)return json({error:"Telegram not connected. Add TELEGRAM_BOT_TOKEN in Cloudflare variables.",needs:["TELEGRAM_BOT_TOKEN"]},400);
+  if(!to)return json({error:"Enter the Telegram chat ID (user must have started your bot)."},400);
+  const r=await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:to,text:message})});
+  const d=await r.json();if(!d.ok)return json({error:"Telegram: "+(d.description||r.status)},502);
+  return json({sent:true,channel,id:d.result?.message_id});}
+ if(channel==="discord"){
+  if(!env.DISCORD_WEBHOOK_URL)return json({error:"Discord not connected. Add DISCORD_WEBHOOK_URL in Cloudflare variables.",needs:["DISCORD_WEBHOOK_URL"]},400);
+  const r=await fetch(env.DISCORD_WEBHOOK_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({content:message.slice(0,1900)})});
+  if(!r.ok)return json({error:"Discord webhook failed: "+r.status},502);return json({sent:true,channel});}
+ return json({error:"Unknown channel. Use email, whatsapp, slack, telegram or discord."},400);}
+async function apiSlackScout(req,env){const{query="shopify store",service="",limit=8}=await req.json();
+ if(!env.SLACK_BOT_TOKEN)return json({error:"Slack scouting needs SLACK_BOT_TOKEN from a Slack app installed in a workspace you belong to (scopes: channels:read, channels:history, search:read). Slack has no public cross-workspace search.",needs:["SLACK_BOT_TOKEN"]},400);
+ const H={authorization:`Bearer ${env.SLACK_BOT_TOKEN}`};
+ let texts=[];
+ const sr=await fetch(`https://slack.com/api/search.messages?query=${encodeURIComponent(query)}&count=50`,{headers:H});
+ const sd=await sr.json().catch(()=>({}));
+ if(sd.ok)texts=(sd.messages?.matches||[]).map(m=>({text:m.text||"",channel:m.channel?.name||"",user:m.username||"",ts:m.ts}));
+ if(!texts.length){
+  const cr=await fetch("https://slack.com/api/conversations.list?types=public_channel&limit=50",{headers:H});
+  const cd=await cr.json().catch(()=>({}));
+  if(!cd.ok)return json({error:"Slack: "+(cd.error||"cannot list channels")+" — invite the bot to channels and check scopes."},502);
+  const words=query.toLowerCase().split(/\s+/).filter(Boolean);
+  for(const ch of (cd.channels||[]).slice(0,20)){
+   const hr=await fetch(`https://slack.com/api/conversations.history?channel=${ch.id}&limit=50`,{headers:H});
+   const hd=await hr.json().catch(()=>({}));if(!hd.ok)continue;
+   for(const m of hd.messages||[]){const t=m.text||"";
+    if(words.some(w=>t.toLowerCase().includes(w)))texts.push({text:t,channel:ch.name,user:m.user||"",ts:m.ts});}
+   if(texts.length>=60)break;}}
+ const urls=[...new Set(texts.flatMap(t=>t.text.match(/https?:\/\/[^\s<>|]+/g)||[]))]
+  .map(u=>u.replace(/[),.]+$/,"")).filter(u=>!/slack\.com|slack-edge/.test(u)).slice(0,Math.min(limit,12));
+ const leads=[];
+ for(const url of urls){try{const{html,finalUrl}=await fetchPage(url);const page=parsePage(html,finalUrl);const audit=auditPage(page,service);
+  leads.push({business:page.title||new URL(finalUrl).hostname,url:finalUrl,platform:audit.platform,score:audit.score,findings:audit.findings,headline:audit.headline,checkedAt:new Date().toISOString(),source:"Slack workspace post + website audit",service});}catch{}}
+ leads.sort((a,b)=>b.score-a.score);
+ return json({query,messagesMatched:texts.length,urlsChecked:urls.length,leads,
+  note:"Only posts in Slack workspaces/channels your bot belongs to. Only businesses whose own website was fetched and audited are shown."});}
 export default{async fetch(req,env){const u=new URL(req.url);
  try{
-  if(u.pathname==="/api/health")return json({geoapify:!!env.GEOAPIFY_API_KEY,gemini:!!env.GEMINI_API_KEY,google:!!env.GOOGLE_API_KEY,supabase:!!(env.SUPABASE_URL&&env.SUPABASE_ANON_KEY),resend:!!env.RESEND_API_KEY,sending:"manual after user approval (MVP)"});
+  if(u.pathname==="/api/health")return json({geoapify:!!env.GEOAPIFY_API_KEY,gemini:!!env.GEMINI_API_KEY,google:!!env.GOOGLE_API_KEY,supabase:!!(env.SUPABASE_URL&&env.SUPABASE_ANON_KEY),resend:!!env.RESEND_API_KEY,channels:{email:!!(env.RESEND_API_KEY&&env.RESEND_FROM),whatsapp:!!(env.WHATSAPP_TOKEN&&env.WHATSAPP_PHONE_ID),slack:!!(env.SLACK_WEBHOOK_URL||env.SLACK_BOT_TOKEN),slackScout:!!env.SLACK_BOT_TOKEN,telegram:!!env.TELEGRAM_BOT_TOKEN,discord:!!env.DISCORD_WEBHOOK_URL},sending:"connected channels after user approval"});
   if(u.pathname==="/api/audit"&&req.method==="POST")return await apiAudit(req,env);
   if(u.pathname==="/api/scout"&&req.method==="POST")return await apiScout(req,env);
   if(u.pathname==="/api/message"&&req.method==="POST")return await apiMessage(req,env);
+  if(u.pathname==="/api/send"&&req.method==="POST")return await apiSend(req,env);
+  if(u.pathname==="/api/slack/scout"&&req.method==="POST")return await apiSlackScout(req,env);
  }catch(e){return json({error:e.message},400);}
  return env.ASSETS.fetch(req);}};

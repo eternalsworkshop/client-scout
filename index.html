@@ -26,7 +26,7 @@ a{color:var(--acc2)}#status{margin-top:10px;color:var(--mut)}textarea{min-height
 <div class="grid">
 <div><label>Service / offer you sell</label><input id="service" value="Shopify SEO / GEO / AEO + store boosting"></div>
 <div><label>Buyer type</label><select id="buyer"><option>Shopify store owners</option><option>Local businesses</option><option>Restaurants</option><option>Authors</option><option>Creators</option><option>Small businesses</option></select></div>
-<div><label>Platform to scout</label><select id="platform"><option value="maps">Google Maps / local listings (via Geoapify free)</option><option value="manual">Websites / stores (paste URLs)</option><option disabled>Instagram / Facebook / TikTok / LinkedIn — later (official access needed)</option><option disabled>Amazon/KDP authors — later</option></select></div>
+<div><label>Platform to scout</label><select id="platform"><option value="maps">Google Maps / local listings (via Geoapify free)</option><option value="manual">Websites / stores (paste URLs)</option><option value="slack">Slack workspace (bot in your workspace)</option><option disabled>Instagram / Facebook / TikTok / LinkedIn — later (official access needed)</option><option disabled>Amazon/KDP authors — later</option></select></div>
 <div><label>Country</label><input id="country" placeholder="e.g. Nigeria, France, Australia"></div>
 <div><label>Location (city / area)</label><input id="location" placeholder="e.g. Akure, Lagos, Lyon"></div>
 <div><label>Radius (km)</label><input id="radius" type="number" value="10" min="1" max="50"></div>
@@ -34,7 +34,7 @@ a{color:var(--acc2)}#status{margin-top:10px;color:var(--mut)}textarea{min-height
 <div id="manualBox" style="display:none;margin-top:12px"><label>Website / store URLs (one per line)</label>
 <textarea id="urls" placeholder="https://example-store.com"></textarea></div>
 <div class="row"><button id="scoutBtn">Scout for buyers</button><span id="status"></span></div>
-<p class="small">Only real, observed problems are reported. If no problem is found, the lead scores low — nothing is invented. Sending stays manual after your approval.</p>
+<p class="small">Only real, observed problems are reported. If no problem is found, the lead scores low — nothing is invented. Sending goes through your connected channels below, only after you approve each message.</p>
 </section>
 
 <section class="card"><h2>2. Leads with proof</h2><div id="leads"><p class="small">No leads yet. Run a scout above.</p></div></section>
@@ -42,13 +42,35 @@ a{color:var(--acc2)}#status{margin-top:10px;color:var(--mut)}textarea{min-height
 <section class="card"><h2>3. Outreach message</h2>
 <textarea id="message" placeholder="Pick “Generate message” on a lead…"></textarea>
 <div class="row"><button class="ghost" id="copyBtn">Copy message</button>
-<span class="small">Attach the proof image, review, then send it yourself through your own email/WhatsApp/DM.</span></div></section>
+<span class="small">Attach the proof image, review the exact message, then send through a connected channel.</span></div></section>
+
+<section class="card"><h2>4. Connect &amp; send</h2>
+<p class="small" id="channels">Checking connected channels…</p>
+<div class="grid">
+<div><label>Channel</label><select id="channel">
+<option value="email">📧 Email (Resend)</option>
+<option value="whatsapp">💬 WhatsApp Business</option>
+<option value="slack">💼 Slack</option>
+<option value="telegram">✈️ Telegram bot</option>
+<option value="discord">🎮 Discord webhook</option></select></div>
+<div><label id="toLabel">Buyer email address</label><input id="to" placeholder="buyer@example.com"></div>
+<div><label>Email subject (email only)</label><input id="subject" placeholder="Quick idea for your store"></div>
+</div>
+<div class="row"><button id="sendBtn">Approve &amp; send message</button><span id="sendStatus" class="small"></span></div>
+<p class="small">Connect a channel by adding its keys in Cloudflare Pages → Settings → Variables and secrets (Production), then redeploy:<br>
+• Email: <b>RESEND_API_KEY</b> + <b>RESEND_FROM</b> (your verified sender, e.g. Eternal &lt;hello@yourdomain.com&gt;)<br>
+• WhatsApp: <b>WHATSAPP_TOKEN</b> + <b>WHATSAPP_PHONE_ID</b> (+ optional <b>WHATSAPP_TEMPLATE</b> for cold outreach — Meta requires opt-in + approved template)<br>
+• Slack: <b>SLACK_WEBHOOK_URL</b> (one channel) or <b>SLACK_BOT_TOKEN</b> (any channel/user + Slack scouting)<br>
+• Telegram: <b>TELEGRAM_BOT_TOKEN</b> · Discord: <b>DISCORD_WEBHOOK_URL</b><br>
+Gmail/Outlook direct linking needs Google/Microsoft OAuth app approval — Resend sends from your own domain instead. Nothing sends without your Approve click.</p>
+</section>
 </div>
 <script>
 const $=id=>document.getElementById(id); let leads=JSON.parse(localStorage.getItem("cs_leads")||"[]");
 fetch("/api/health").then(r=>r.json()).then(h=>{$("health").textContent=
  "Free stack: Geoapify "+(h.geoapify?"✅":"⏳ add key")+" · Gemini "+(h.gemini?"✅":"⏳ template mode")+
- " · Google APIs "+(h.google?"✅":"⏳")+" · Supabase "+(h.supabase?"✅":"⏳ local mode")+" · Sending: manual";})
+ " · Google APIs "+(h.google?"✅":"⏳")+" · Supabase "+(h.supabase?"✅":"⏳ local mode");
+ const c=h.channels||{};$("channels").textContent="Connected: Email "+(c.email?"✅":"⏳")+" · WhatsApp "+(c.whatsapp?"✅":"⏳")+" · Slack "+(c.slack?"✅":"⏳")+" · Slack scout "+(c.slackScout?"✅":"⏳")+" · Telegram "+(c.telegram?"✅":"⏳")+" · Discord "+(c.discord?"✅":"⏳");})
  .catch(()=>$("health").textContent="Local preview mode — deploy to Cloudflare Pages for live scouting.");
 $("platform").onchange=e=>$("manualBox").style.display=e.target.value==="manual"?"block":"none";
 
@@ -98,6 +120,14 @@ $("scoutBtn").onclick=async()=>{
      leads.unshift({business:d.business,url:d.url,platform:d.audit.platform,score:d.audit.score,
        findings:d.audit.findings,checkedAt:d.checkedAt,status:"New"});
    }
+  }else if($("platform").value==="slack"){
+   const q=prompt("Slack search words (posts mentioning these, in workspaces your bot belongs to):","shopify store");
+   if(!q)throw new Error("Enter Slack search words.");
+   const r=await fetch("/api/slack/scout",{method:"POST",headers:{"content-type":"application/json"},
+     body:JSON.stringify({query:q,service:$("service").value})});
+   const d=await r.json();if(d.error)throw new Error(d.error);
+   leads=[...d.leads.map(l=>({...l,status:"New"})),...leads];
+   $("status").textContent=`Slack: ${d.messagesMatched} matching posts, ${d.urlsChecked} websites audited. ${d.note}`;
   }else{
    const r=await fetch("/api/scout",{method:"POST",headers:{"content-type":"application/json"},
      body:JSON.stringify({location:$("location").value,country:$("country").value,
@@ -110,5 +140,17 @@ $("scoutBtn").onclick=async()=>{
  }catch(e){$("status").textContent="⚠ "+e.message;}
  btn.disabled=false;};
 $("copyBtn").onclick=()=>{navigator.clipboard.writeText($("message").value);$("copyBtn").textContent="Copied ✓";};
+const toHints={email:["Buyer email address","buyer@example.com"],whatsapp:["Buyer WhatsApp number (country code)","2348012345678"],slack:["Slack channel ID (C...) / user ID (U...) — blank = webhook channel","C0123456789"],telegram:["Telegram chat ID","123456789"],discord:["Discord (webhook channel, leave blank)",""]};
+$("channel").onchange=e=>{const h=toHints[e.target.value];$("toLabel").textContent=h[0];$("to").placeholder=h[1];};
+$("sendBtn").onclick=async()=>{
+ const msg=$("message").value.trim();if(!msg)return alert("Generate a message first.");
+ if(!confirm("Send this exact message via "+$("channel").value+"?\n\n"+msg))return;
+ $("sendBtn").disabled=true;$("sendStatus").textContent="Sending…";
+ try{const r=await fetch("/api/send",{method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({channel:$("channel").value,to:$("to").value.trim(),subject:$("subject").value.trim(),message:msg,approved:true})});
+  const d=await r.json();if(d.error)throw new Error(d.error);
+  $("sendStatus").textContent="Sent ✅ via "+d.channel;
+ }catch(e){$("sendStatus").textContent="⚠ "+e.message;}
+ $("sendBtn").disabled=false;};
 render();
 </script></body></html>
