@@ -189,6 +189,7 @@ async function apiSlackScout(req,env){const{query="shopify store",service="",lim
   note:"Only posts in Slack workspaces/channels your bot belongs to. Only businesses whose own website was fetched and audited are shown."});}
 export default{async fetch(req,env){const u=new URL(req.url);
  try{
+  if(u.pathname==="/api/config")return json({supabaseUrl:env.SUPABASE_URL||"",supabaseAnonKey:env.SUPABASE_ANON_KEY||""});
   if(u.pathname==="/api/health")return json({geoapify:!!env.GEOAPIFY_API_KEY,gemini:!!env.GEMINI_API_KEY,google:!!env.GOOGLE_API_KEY,supabase:!!(env.SUPABASE_URL&&env.SUPABASE_ANON_KEY),resend:!!env.RESEND_API_KEY,channels:{email:!!((env.BREVO_API_KEY&&env.BREVO_FROM)||(env.RESEND_API_KEY&&env.RESEND_FROM)),whatsapp:!!(env.WHATSAPP_TOKEN&&env.WHATSAPP_PHONE_ID),slack:!!(env.SLACK_WEBHOOK_URL||env.SLACK_BOT_TOKEN),slackScout:!!env.SLACK_BOT_TOKEN,telegram:!!env.TELEGRAM_BOT_TOKEN,discord:!!env.DISCORD_WEBHOOK_URL},sending:"connected channels after user approval"});
   if(u.pathname==="/api/audit"&&req.method==="POST")return await apiAudit(req,env);
   if(u.pathname==="/api/scout"&&req.method==="POST")return await apiScout(req,env);

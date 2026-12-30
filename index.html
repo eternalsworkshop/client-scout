@@ -22,6 +22,10 @@ a{color:var(--acc2)}#status{margin-top:10px;color:var(--mut)}textarea{min-height
 <header><h1>Client <span>Scout</span></h1><p class="tag">Find Opportunities. Connect. Grow. — problem-first scouting with proof.</p>
 <p class="small" id="health">Checking free integrations…</p></header>
 <div class="wrap">
+<section class="card"><h2>Account</h2><div id="authBox">
+<div class="grid"><div><label>Email</label><input id="authEmail" type="email" placeholder="you@example.com"></div>
+<div><label>Password</label><input id="authPass" type="password" placeholder="••••••••"></div></div>
+<div class="row"><button id="loginBtn">Log in</button><button class="ghost" id="signupBtn">Create account</button><button class="ghost" id="logoutBtn" style="display:none">Log out</button><span id="authStatus" class="small">Log in to save leads to your cloud account. Guest mode still works locally.</span></div></div></section>
 <section class="card"><h2>1. Create a scouting campaign</h2>
 <div class="grid">
 <div><label>Service / offer you sell</label><input id="service" value="Shopify SEO / GEO / AEO + store boosting"></div>
@@ -154,4 +158,29 @@ $("sendBtn").onclick=async()=>{
  }catch(e){$("sendStatus").textContent="⚠ "+e.message;}
  $("sendBtn").disabled=false;};
 render();
+// --- Login (Supabase Auth) ---
+let SB=null,session=JSON.parse(localStorage.getItem("cs_session")||"null");
+fetch("/api/config").then(r=>r.json()).then(c=>{SB=c;authUI();}).catch(()=>{});
+function authUI(){const u=session?.user;$("logoutBtn").style.display=u?"":"none";
+ $("authStatus").textContent=u?("Logged in as "+u.email+" — leads sync to your cloud account."):"Log in to save leads to your cloud account. Guest mode still works locally.";}
+async function authCall(path,body){if(!SB?.supabaseUrl)throw new Error("Login not configured (Supabase keys missing).");
+ const r=await fetch(SB.supabaseUrl+"/auth/v1/"+path,{method:"POST",headers:{apikey:SB.supabaseAnonKey,"content-type":"application/json"},body:JSON.stringify(body)});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.msg||d.message||d.error_description||"Auth failed");return d;}
+$("signupBtn").onclick=async()=>{try{const d=await authCall("signup",{email:$("authEmail").value.trim(),password:$("authPass").value});
+ if(d.access_token){session=d;localStorage.setItem("cs_session",JSON.stringify(d));authUI();syncLeads();}
+ else $("authStatus").textContent="Account created — check your email to confirm, then log in.";
+ }catch(e){$("authStatus").textContent="⚠ "+e.message;}};
+$("loginBtn").onclick=async()=>{try{const d=await authCall("token?grant_type=password",{email:$("authEmail").value.trim(),password:$("authPass").value});
+ session=d;localStorage.setItem("cs_session",JSON.stringify(d));authUI();loadCloudLeads();
+ }catch(e){$("authStatus").textContent="⚠ "+e.message;}};
+$("logoutBtn").onclick=()=>{session=null;localStorage.removeItem("cs_session");authUI();};
+async function syncLeads(){if(!session?.access_token||!SB)return;
+ const rows=leads.slice(0,200).map(l=>({owner:session.user.id,business:l.business,url:l.url,platform:l.platform,address:l.address||null,phone:l.phone||null,score:l.score,headline:l.headline||null,findings:l.findings||[],status:l.status||"New",source:l.source||"Client Scout",checked_at:l.checkedAt||new Date().toISOString()}));
+ if(!rows.length)return;
+ await fetch(SB.supabaseUrl+"/rest/v1/leads?on_conflict=owner,url",{method:"POST",headers:{apikey:SB.supabaseAnonKey,authorization:"Bearer "+session.access_token,"content-type":"application/json",prefer:"resolution=merge-duplicates"},body:JSON.stringify(rows)}).catch(()=>{});}
+async function loadCloudLeads(){if(!session?.access_token||!SB)return;
+ const r=await fetch(SB.supabaseUrl+"/rest/v1/leads?select=*&order=score.desc&limit=200",{headers:{apikey:SB.supabaseAnonKey,authorization:"Bearer "+session.access_token}});
+ if(!r.ok)return;const rows=await r.json();
+ if(rows.length){leads=rows.map(x=>({business:x.business,url:x.url,platform:x.platform,address:x.address,phone:x.phone,score:x.score,headline:x.headline,findings:x.findings,status:x.status,checkedAt:x.checked_at||x.created_at}));save();render();}}
+const _save=save;save=function(){_save();syncLeads();};
 </script></body></html>
