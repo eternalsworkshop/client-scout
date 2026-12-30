@@ -120,8 +120,13 @@ async function apiSend(req,env){const{channel,to,subject,message,approved}=await
  if(!approved)return json({error:"Approval required: review the exact message and confirm before sending."},400);
  if(!message)return json({error:"Generate a message first."},400);
  if(channel==="email"){
-  if(!env.RESEND_API_KEY||!env.RESEND_FROM)return json({error:"Email not connected. Add RESEND_API_KEY and RESEND_FROM in Cloudflare variables.",needs:["RESEND_API_KEY","RESEND_FROM"]},400);
   if(!to||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to))return json({error:"Enter the buyer's email address."},400);
+  if(env.BREVO_API_KEY&&env.BREVO_FROM){const m=env.BREVO_FROM.match(/^(.*?)\s*<([^>]+)>$/);const sender=m?{name:m[1],email:m[2]}:{email:env.BREVO_FROM};
+   const r=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{"api-key":env.BREVO_API_KEY,"content-type":"application/json",accept:"application/json"},
+    body:JSON.stringify({sender,to:[{email:to}],subject:subject||"Quick idea for your business",textContent:message})});
+   const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"Brevo: "+(d.message||r.status)},502);
+   return json({sent:true,channel,via:"brevo",id:d.messageId});}
+  if(!env.RESEND_API_KEY||!env.RESEND_FROM)return json({error:"Email not connected. Add BREVO_API_KEY + BREVO_FROM (verified sender) or RESEND_API_KEY + RESEND_FROM in Cloudflare variables.",needs:["BREVO_API_KEY","BREVO_FROM"]},400);
   const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:`Bearer ${env.RESEND_API_KEY}`,"content-type":"application/json"},
    body:JSON.stringify({from:env.RESEND_FROM,to:[to],subject:subject||"Quick idea for your business",text:message})});
   const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"Resend: "+(d.message||r.status)},502);
@@ -181,7 +186,7 @@ async function apiSlackScout(req,env){const{query="shopify store",service="",lim
   note:"Only posts in Slack workspaces/channels your bot belongs to. Only businesses whose own website was fetched and audited are shown."});}
 export default{async fetch(req,env){const u=new URL(req.url);
  try{
-  if(u.pathname==="/api/health")return json({geoapify:!!env.GEOAPIFY_API_KEY,gemini:!!env.GEMINI_API_KEY,google:!!env.GOOGLE_API_KEY,supabase:!!(env.SUPABASE_URL&&env.SUPABASE_ANON_KEY),resend:!!env.RESEND_API_KEY,channels:{email:!!(env.RESEND_API_KEY&&env.RESEND_FROM),whatsapp:!!(env.WHATSAPP_TOKEN&&env.WHATSAPP_PHONE_ID),slack:!!(env.SLACK_WEBHOOK_URL||env.SLACK_BOT_TOKEN),slackScout:!!env.SLACK_BOT_TOKEN,telegram:!!env.TELEGRAM_BOT_TOKEN,discord:!!env.DISCORD_WEBHOOK_URL},sending:"connected channels after user approval"});
+  if(u.pathname==="/api/health")return json({geoapify:!!env.GEOAPIFY_API_KEY,gemini:!!env.GEMINI_API_KEY,google:!!env.GOOGLE_API_KEY,supabase:!!(env.SUPABASE_URL&&env.SUPABASE_ANON_KEY),resend:!!env.RESEND_API_KEY,channels:{email:!!((env.BREVO_API_KEY&&env.BREVO_FROM)||(env.RESEND_API_KEY&&env.RESEND_FROM)),whatsapp:!!(env.WHATSAPP_TOKEN&&env.WHATSAPP_PHONE_ID),slack:!!(env.SLACK_WEBHOOK_URL||env.SLACK_BOT_TOKEN),slackScout:!!env.SLACK_BOT_TOKEN,telegram:!!env.TELEGRAM_BOT_TOKEN,discord:!!env.DISCORD_WEBHOOK_URL},sending:"connected channels after user approval"});
   if(u.pathname==="/api/audit"&&req.method==="POST")return await apiAudit(req,env);
   if(u.pathname==="/api/scout"&&req.method==="POST")return await apiScout(req,env);
   if(u.pathname==="/api/message"&&req.method==="POST")return await apiMessage(req,env);
