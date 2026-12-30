@@ -94,17 +94,20 @@ async function apiAudit(req,env){const{url,service="",business=""}=await req.jso
  const speed=await pageSpeed(finalUrl,env.GOOGLE_API_KEY);
  if(speed&&speed.performance<50)audit.findings.unshift({severity:"high",problem:`Mobile PageSpeed performance is ${speed.performance}/100`,impact:"Slow mobile pages lose buyers before the offer is even seen.",fix:"Compress images, defer heavy scripts and fix the largest contentful paint."});
  return json({business:business||page.title||new URL(finalUrl).hostname,url:finalUrl,checkedAt:new Date().toISOString(),page,audit,speed});}
-async function apiScout(req,env){const{location,country="",radiusKm=10,service="",buyerType="",limit=8}=await req.json();
+async function apiScout(req,env){const{location,country="",radiusKm=10,service="",buyerType="",limit=100}=await req.json();const cap=Math.max(1,Math.min(+limit||100,200));
  if(!env.GEOAPIFY_API_KEY)return json({error:"GEOAPIFY_API_KEY is not set yet. Add it in Cloudflare Pages secrets, or use Manual website audit mode.",needsKey:"GEOAPIFY_API_KEY"},400);
  if(!location)return json({error:"Enter a city or location to scout around."},400);
  const geo=await(await fetch(`https://api.geoapify.com/v1/geocode/search?text=${encodeURIComponent(location+(country?", "+country:""))}&limit=1&apiKey=${env.GEOAPIFY_API_KEY}`)).json();
  const feat=geo.features?.[0];if(!feat)return json({error:"Location not found. Try a city name."},404);
  const[lon,lat]=feat.geometry.coordinates;
- const places=await(await fetch(`https://api.geoapify.com/v2/places?categories=commercial,service,catering,office,leisure&filter=circle:${lon},${lat},${Math.max(1,radiusKm)*1000}&bias=proximity:${lon},${lat}&limit=40&apiKey=${env.GEOAPIFY_API_KEY}`)).json();
- const candidates=(places.features||[]).map(f=>f.properties).filter(p=>p.website).slice(0,Math.min(limit,12));
+ let all=[];for(let offset=0;offset<500&&all.filter(p=>p.website).length<cap;offset+=100){
+  const places=await(await fetch(`https://api.geoapify.com/v2/places?categories=commercial,service,catering,office,leisure&filter=circle:${lon},${lat},${Math.max(1,radiusKm)*1000}&bias=proximity:${lon},${lat}&limit=100&offset=${offset}&apiKey=${env.GEOAPIFY_API_KEY}`)).json();
+  const batch=(places.features||[]).map(f=>f.properties);if(!batch.length)break;all=all.concat(batch);}
+ const seen=new Set();const candidates=all.filter(p=>p.website&&!seen.has(p.website)&&seen.add(p.website)).slice(0,cap);
  const leads=[];
- for(const c of candidates){try{const{html,finalUrl}=await fetchPage(c.website);const page=parsePage(html,finalUrl);const audit=auditPage(page,service);
-  leads.push({business:c.name||page.title,url:finalUrl,address:c.formatted||"",phone:c.contact?.phone||"",platform:audit.platform,score:audit.score,findings:audit.findings,headline:audit.headline,checkedAt:new Date().toISOString(),source:"Geoapify places + website audit",buyerType,service});}catch{}}
+ for(let i=0;i<candidates.length;i+=10){await Promise.all(candidates.slice(i,i+10).map(async c=>{try{const{html,finalUrl}=await fetchPage(c.website);const page=parsePage(html,finalUrl);const audit=auditPage(page,service);
+  const emails=[...new Set((html.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)||[]).filter(e=>!/shopify|sentry|example/i.test(e)))].slice(0,3);
+  leads.push({business:c.name||page.title,url:finalUrl,address:c.formatted||"",phone:c.contact?.phone||"",emails,platform:audit.platform,score:audit.score,findings:audit.findings,headline:audit.headline,checkedAt:new Date().toISOString(),source:"Geoapify places + website audit",buyerType,service});}catch{}}));}
  leads.sort((a,b)=>b.score-a.score);
  return json({location:feat.properties.formatted,candidatesChecked:candidates.length,leads,note:"Only businesses whose own website was fetched and audited are shown. Verify contact details before outreach."});}
 async function apiMessage(req,env){const{business,service,finding,tone="friendly",language="English",sender=""}=await req.json();
@@ -177,7 +180,7 @@ async function apiSlackScout(req,env){const{query="shopify store",service="",lim
     if(words.some(w=>t.toLowerCase().includes(w)))texts.push({text:t,channel:ch.name,user:m.user||"",ts:m.ts});}
    if(texts.length>=60)break;}}
  const urls=[...new Set(texts.flatMap(t=>t.text.match(/https?:\/\/[^\s<>|]+/g)||[]))]
-  .map(u=>u.replace(/[),.]+$/,"")).filter(u=>!/slack\.com|slack-edge/.test(u)).slice(0,Math.min(limit,12));
+  .map(u=>u.replace(/[),.]+$/,"")).filter(u=>!/slack\.com|slack-edge/.test(u)).slice(0,Math.min(limit||100,200));
  const leads=[];
  for(const url of urls){try{const{html,finalUrl}=await fetchPage(url);const page=parsePage(html,finalUrl);const audit=auditPage(page,service);
   leads.push({business:page.title||new URL(finalUrl).hostname,url:finalUrl,platform:audit.platform,score:audit.score,findings:audit.findings,headline:audit.headline,checkedAt:new Date().toISOString(),source:"Slack workspace post + website audit",service});}catch{}}

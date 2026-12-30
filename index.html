@@ -30,6 +30,7 @@ a{color:var(--acc2)}#status{margin-top:10px;color:var(--mut)}textarea{min-height
 <div><label>Country</label><input id="country" placeholder="e.g. Nigeria, France, Australia"></div>
 <div><label>Location (city / area)</label><input id="location" placeholder="e.g. Akure, Lagos, Lyon"></div>
 <div><label>Radius (km)</label><input id="radius" type="number" value="10" min="1" max="50"></div>
+<div><label>How many to scout</label><select id="limit"><option value="20">20</option><option value="50">50</option><option value="100" selected>100</option><option value="200">200</option></select></div>
 </div>
 <div id="manualBox" style="display:none;margin-top:12px"><label>Website / store URLs (one per line)</label>
 <textarea id="urls" placeholder="https://example-store.com"></textarea></div>
@@ -124,14 +125,14 @@ $("scoutBtn").onclick=async()=>{
    const q=prompt("Slack search words (posts mentioning these, in workspaces your bot belongs to):","shopify store");
    if(!q)throw new Error("Enter Slack search words.");
    const r=await fetch("/api/slack/scout",{method:"POST",headers:{"content-type":"application/json"},
-     body:JSON.stringify({query:q,service:$("service").value})});
+     body:JSON.stringify({query:q,service:$("service").value,limit:+$("limit").value})});
    const d=await r.json();if(d.error)throw new Error(d.error);
    leads=[...d.leads.map(l=>({...l,status:"New"})),...leads];
    $("status").textContent=`Slack: ${d.messagesMatched} matching posts, ${d.urlsChecked} websites audited. ${d.note}`;
   }else{
    const r=await fetch("/api/scout",{method:"POST",headers:{"content-type":"application/json"},
      body:JSON.stringify({location:$("location").value,country:$("country").value,
-       radiusKm:+$("radius").value,service:$("service").value,buyerType:$("buyer").value})});
+       radiusKm:+$("radius").value,service:$("service").value,buyerType:$("buyer").value,limit:+$("limit").value})});
    const d=await r.json();if(d.error)throw new Error(d.error);
    leads=[...d.leads.map(l=>({...l,status:"New"})),...leads];
    $("status").textContent=`Checked ${d.candidatesChecked} businesses around ${d.location}. ${d.note}`;
