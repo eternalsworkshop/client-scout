@@ -70,7 +70,7 @@ async function fetchPage(rawUrl) {
   const t = setTimeout(() => ctrl.abort(), 12000);
   try {
     const res = await fetch(u.toString(), { signal: ctrl.signal, redirect: "follow",
-      headers: { "user-agent": "ClientScout/1.0 (+problem-first audit; respects robots via public pages only)" } });
+      headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 ClientScout/1.0", "accept": "text/html,application/xhtml+xml" } });
     if (!res.ok) throw new Error(`Site returned HTTP ${res.status}.`);
     const html = (await res.text()).slice(0, 900000);
     return { html, finalUrl: res.url || u.toString() };
