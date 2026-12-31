@@ -1,0 +1,1 @@
+{"name": "Client Scout", "short_name": "Client Scout", "description": "Find Opportunities. Connect. Grow.", "start_url": "/", "scope": "/", "display": "standalone", "background_color": "#14110d", "theme_color": "#14110d", "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
